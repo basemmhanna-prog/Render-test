@@ -1,0 +1,142 @@
+name: render-test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Runner specs
+        run: |
+          echo "CPUS: $(nproc)"
+          free -g
+          lscpu | grep 'Model name'
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          fc-list | grep -i "Noto Sans Arabic" | head -3
+      - name: Write project
+        run: |
+          mkdir proj && cd proj
+          cat > index.html <<'HF_EOF_1'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=1080, height=1920" />
+              <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+              <style>
+                /* Placeholders: replace all three with the film's own palette and display face. */
+                :root {
+                  --ground: #0b1020;
+                  --ink: #ffffff;
+                  --font-display: 'Noto Sans Arabic', sans-serif;
+                }
+                * {
+                  margin: 0;
+                  padding: 0;
+                  box-sizing: border-box;
+                }
+                html,
+                body {
+                  margin: 0;
+                  width: 1080px;
+                  height: 1920px;
+                  overflow: hidden;
+                  background: var(--ground);
+                }
+                #root {
+                  width: 100%;
+                  height: 100%;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  font-family: var(--font-display);
+                }
+                #root { flex-direction: column; gap: 40px; direction: rtl; }
+                #title, #bar, #sub { position: absolute; left: 0; right: 0; text-align: center; }
+                #title { top: 760px; color: var(--ink); font-size: 150px; font-weight: 700; }
+                #bar { top: 1010px; left: 290px; right: auto; width: 500px; height: 10px; background: #e6b800; transform-origin: center; }
+                #sub { top: 1070px; color: #cfd6e6; font-size: 64px; font-weight: 500; }
+              </style>
+            </head>
+            <body>
+              <div
+                id="root"
+                data-composition-id="main"
+                data-start="0"
+                data-duration="5"
+                data-width="1080"
+                data-height="1920"
+              >
+                <h1 id="title" class="clip" data-start="0" data-duration="5" data-track-index="0">موشن جرافيك</h1>
+                <div id="bar" class="clip" data-start="0" data-duration="5" data-track-index="1"></div>
+                <p id="sub" class="clip" data-start="0" data-duration="5" data-track-index="2">بالعربي بجودة احترافية</p>
+              </div>
+              <script>
+                const tl = gsap.timeline({ paused: true });
+                // Example: tl.fromTo("#title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" }, 0);
+                tl.fromTo("#title", { opacity: 0, filter: "blur(20px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.6, ease: "power3.out" }, 0.5);
+                tl.fromTo("#bar", { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "power3.out" }, 1.5);
+                tl.fromTo("#sub", { opacity: 0, filter: "blur(14px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.6, ease: "power3.out" }, 2.2);
+                tl.to("#root", { scale: 1.06, duration: 5, ease: "none" }, 0);
+                window.__timelines["main"] = tl;
+                tl.seek(0);
+              </script>
+            </body>
+          </html>
+          HF_EOF_1
+          cat > hyperframes.json <<'HF_EOF_2'
+          {
+            "$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
+            "registry": "https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry",
+            "paths": {
+              "blocks": "compositions",
+              "components": "compositions/components",
+              "assets": "assets"
+            },
+            "media": {
+              "autoProxy": true
+            }
+          }
+          HF_EOF_2
+          cat > package.json <<'HF_EOF_3'
+          {
+            "name": "proj",
+            "private": true,
+            "type": "module",
+            "scripts": {
+              "dev": "npx --yes hyperframes@0.10.15 preview",
+              "check": "npx --yes hyperframes@0.10.15 check",
+              "render": "npx --yes hyperframes@0.10.15 render",
+              "share": "npx --yes hyperframes@0.10.15 share"
+            }
+          }
+          HF_EOF_3
+          cat > meta.json <<'HF_EOF_4'
+          {"name":"proj"}
+          HF_EOF_4
+      - name: Render (timed)
+        working-directory: proj
+        run: |
+          S=$(date +%s.%N)
+          npx --yes hyperframes@0.10.15 render -w 1 -o out.mp4
+          E=$(date +%s.%N)
+          T=$(echo "$E - $S" | bc)
+          echo "RENDER_SECONDS=$T"
+          ffprobe -v error -show_entries stream=width,height,duration -of csv out.mp4
+          {
+            echo "## Render result"
+            echo "CPUs: $(nproc)"
+            echo "Render time (whole command, 5 s video): $T seconds"
+            ffprobe -v error -show_entries stream=width,height,duration -of csv out.mp4
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arabic-title
+          path: proj/out.mp4
